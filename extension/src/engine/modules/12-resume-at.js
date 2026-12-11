@@ -97,10 +97,13 @@ async function cs3HandleResumeAtMessage(msg,sender,id){
  // STOP, Pause and Continue Now on the brown countdown are deliberate
  // user actions, entirely independent of the disabled Auto Continue engine.
  if(['CS3_RESUME_AT_CANCEL','CS3_RESUME_AT_PAUSE','CS3_RESUME_AT_RESUME','CS3_RESUME_AT_NOW'].includes(msg.type)){
-  if(!isPopup&&!fromPage)return {ok:false,error:'tab-or-popup-only'};
+  // A keyboard shortcut (13-shortcuts.js) may only pause the countdown.
+  const shortcutPause=msg.type==='CS3_RESUME_AT_PAUSE'&&typeof relayInternalSender==='function'&&relayInternalSender(sender);
+  if(!isPopup&&!fromPage&&!shortcutPause)return {ok:false,error:'tab-or-popup-only'};
   // Page actions must match THIS conversation, not an old tab after navigation.
   const row=await readResumeAt(id);
   if(!row||row.conversation!==await currentConversation(id))return {ok:false,error:'schedule-conversation-changed'};
+  if(shortcutPause&&msg.expectedNonce!==undefined&&row.nonce!==msg.expectedNonce)return {ok:false,error:'schedule-changed'};
   if(msg.type==='CS3_RESUME_AT_CANCEL'){
    const stopped=await cancelScheduledResumeAt(id,'Cancelled by user');
    return {ok:stopped,error:stopped?undefined:'Send already started; cannot cancel it',

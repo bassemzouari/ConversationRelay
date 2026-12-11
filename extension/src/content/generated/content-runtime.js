@@ -492,7 +492,7 @@
  };
  const state={terminalPrepareLastError:null,manualNowPending:null,manualNowDiagnostic:null,manualContinueIntent:null,lastTrustedComposerInputAt:0,manualSubmissionIntent:null,busy:false,checkQueued:false,checkBusySkips:0,checkReruns:0,checkStartedAt:0,queuedCheckTimerId:null,signature:'',lastError:'',lastCheck:0,errorContinueClaim:null,sendStage:'idle',sendButton:'',deliveryNotice:'',deliveryConversation:'',retryCooldownUntil:0,retryCooldownConversation:'',unansweredSince:0,unansweredKey:'',lastGenerationSeenAt:0,pendingNotice:'',latestAnswerSignature:'',latestAnswerSince:0,graceOverlapKey:'',graceOverlapRecognitions:0,graceWakeupSchedules:0,latestScheduleFromStopMs:null,terminalStabilityMode:'normal',terminalStabilityTimerId:null,securityRetryNow:null,manualRetryNow:null,manualResyncBusy:false,continuePhrase:'',continueSendTiming:null,clickedSendProof:null,clickedReconciliationProbe:null};
  const {countdown,countdownVisibleDeadline,syncCountdown,renderCountdown,showCountdownNode,
-  requestContinueNow,manualIntentFresh,getCountdownNode}=window.__CS3ContentFactories.countdownUI({
+  requestContinueNow,manualIntentFresh,shortcutContinueNow,getCountdownNode}=window.__CS3ContentFactories.countdownUI({
    state,lifecycle,msg,eventSafely,B,continuationText,NOTICE_GAP_PX,
    check:(...args)=>check(...args),conversation:(...args)=>conversation(...args),
    messages:(...args)=>messages(...args),messageRole:(...args)=>messageRole(...args),
@@ -1007,6 +1007,15 @@
      return {ok:false,error:state.lastError||'send-not-confirmed; do-not-repeat-automatically'};
     }finally{state.busy=false;state.lastCheck=Date.now()}
    })().then(reply,e=>reply({ok:false,error:String(e)}));
+   return true;
+  }
+  if(message.type==='RELAY_SHORTCUT_CONTINUE_NOW'){
+   // Only for the conversation the worker read: a tab that moved to another
+   // conversation since then is not this shortcut's target.
+   if(typeof message.conversation!=='string'||conversation()!==message.conversation){
+    reply({ok:false,error:'continue-now-unavailable'});return;
+   }
+   Promise.resolve(shortcutContinueNow(message)).then(reply,e=>reply({ok:false,error:String(e)}));
    return true;
   }
   if(message.type==='CS3_COUNTDOWN_SNAPSHOT'){

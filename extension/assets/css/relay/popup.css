@@ -249,7 +249,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
 
 /* ---------- Footer ---------- */
 .relay-footer {
-  display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 8px 12px 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; padding: 8px 12px 10px;
   border-top: 1px solid var(--border);
 }
 .footerLinks { display: flex; gap: 2px; margin-left: -6px; }
@@ -292,6 +292,20 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
 .changelogTitle { color: var(--ink-muted); }
 .changelogItems { margin: 6px 0 0; padding-left: 18px; color: var(--ink-muted); }
 .changelogLanguageNotice { font-size: var(--text-sm); color: var(--ink-muted); }
+/* Keyboard shortcuts view: each command and its keys, from the browser. */
+.relay-shortcuts-intro, .relay-shortcuts-note { color: var(--ink-muted); }
+.relay-shortcuts-note { font-size: var(--text-sm); }
+.relay-shortcut-list { margin: 0; display: grid; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.relay-shortcut-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; min-height: 36px; }
+.relay-shortcut-row + .relay-shortcut-row { border-top: 1px solid var(--border); }
+.relay-shortcut-row dt { flex: 1 1 auto; }
+.relay-shortcut-row dd { margin: 0; flex: 0 0 auto; white-space: nowrap; }
+.relay-shortcut-row kbd {
+  display: inline-block; padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface-sunken); color: var(--ink); font: 600 var(--text-sm)/1.4 var(--font-mono);
+}
+.relay-shortcut-unset { color: var(--ink-faint); font-size: var(--text-sm); }
+#relayShortcutsChange { justify-self: start; }
 
 /* ---------- Dialogs (Diagnostics, HANDOFF viewer, info) ---------- */
 dialog {

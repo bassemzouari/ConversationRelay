@@ -29,7 +29,7 @@
   return countdown.visibleDueAt||0;
  }
 
- let countdownNode=null, countdownTextNode=null, countdownCaptionNode=null, countdownPauseNode=null, countdownStopNode=null, countdownNowNode=null, countdownNowBusy=false, nowBlocked=false, countdownPauseInFlight=false, countdownPauseTarget=null;
+ let countdownNode=null, countdownTextNode=null, countdownCaptionNode=null, countdownPauseNode=null, countdownStopNode=null, countdownNowNode=null, countdownNowBusy=false, nowBlocked=false, countdownPauseInFlight=false, countdownPauseTarget=null, continueNowAction=null;
  function showCountdownNode(show){
   if(!countdownNode)return;
   const previousVisible=countdownNode.style.visibility==='visible';
@@ -132,32 +132,37 @@
    // Require a real user interaction, and coalesce any repeated clicks while
    // authorization or the Send claim is still in progress.
    if(!event.isTrusted||countdownNowBusy||countdownPauseInFlight||countdown.paused||nowBlocked)return;
+   await continueNowAction();
+  });
+  // A keyboard shortcut passes the conversation and reply it was pressed for
+  // (expected); a click passes nothing.
+  continueNowAction=async expected=>{
    countdownNowBusy=true;
    try{
    // Resyncing a different assistant reply requires an explicit human click.
    if(state.sendStage==='pending-mismatch-unsafe'&&countdown.visible){
-    if(event.isTrusted)await manualResyncPending();
-    return;
+    await manualResyncPending();
+    return {ok:true,kind:'resync'};
    }
    // Explicit click on the Cloudflare waiting notice requests the *one* safe
    // in-place Retry NOW. It does not click a security challenge or send a prompt.
    if(!countdown.visible && state.sendStage==='security-retry-cooldown' &&
       state.deliveryNotice && state.deliveryConversation===conversation()){
-    if(state.securityRetryNow)return; // one click while verification is in progress
+    if(state.securityRetryNow)return {ok:false,error:'in-progress'}; // one click while verification is in progress
     state.securityRetryNow={conversation:conversation(),requestedAt:Date.now()};
     state.deliveryNotice='Cloudflare: בודק ניסיון חוזר מיידי...';
     nowBlocked=true;
     try{await check()}finally{if(!lifecycle.stopped)renderCountdown()}
-    return;
+    return {ok:true,kind:'security-retry'};
    }
    if(!countdown.visible && state.sendStage==='delivery-retry-manual-ready' &&
       state.deliveryConversation===conversation()){
-    if(state.manualRetryNow)return;
+    if(state.manualRetryNow)return {ok:false,error:'in-progress'};
     state.manualRetryNow={conversation:conversation(),requestedAt:Date.now()};
     state.deliveryNotice='בודק ניסיון Retry נוסף בעקבות לחיצה...';
     nowBlocked=true;
     try{await check()}finally{if(!lifecycle.stopped)renderCountdown()}
-    return;
+    return {ok:true,kind:'retry'};
    }
    // v2.4.70: the "waiting for ChatGPT" notice is clickable. The click only records a human intent that
    // shortens the page-side stability proofs; the worker stays the single send authority.
@@ -175,33 +180,38 @@
      renderCountdown();
     },MANUAL_INTENT_NO_PENDING_MS);
     try{await check()}finally{if(!lifecycle.stopped)renderCountdown()}
-    return;
+    return {ok:true,kind:'unanswered'};
    }
-   if(!countdown.visible||countdown.paused)return;
+   if(!countdown.visible||countdown.paused)return {ok:false,error:'continue-now-unavailable'};
    const input=editor();
    const draft=editorValue(input).trim();
    // An explicit click can send the ALREADY TYPED configured phrase without
    // appending a second phrase or deleting any user-owned draft.
    if(draft){
-    if(draft!==continuationText(state.continuePhrase).trim())return;
+    if(draft!==continuationText(state.continuePhrase).trim())return {ok:false,error:'composer-has-other-text'};
     nowBlocked=true;
-    try{await sendExactDraftNow()}finally{nowBlocked=false}
-    return;
+    let accepted=false;
+    try{accepted=await sendExactDraftNow(expected)}finally{nowBlocked=false}
+    return accepted?{ok:true,kind:'exact-draft'}:{ok:false,error:'not-accepted'};
    }
    nowBlocked=true;
    try{
     if(countdown.blocked){
      const ready=await msg({type:'CS3_COMPOSER_READY',signature:state.lastPendingSignature,conversation:countdown.conversation,composerObservedAt:Date.now()});
-     if(!ready?.ok){state.lastError='send-now: '+(ready?.error||'composer-not-ready');return;}
+     if(!ready?.ok){state.lastError='send-now: '+(ready?.error||'composer-not-ready');return {ok:false,error:'composer-not-ready'};}
      syncCountdown(ready.state,countdown.conversation);
     }
     const conv=countdown.conversation;
     const signature=countdown.pendingKey.split('\u0000')[1]||state.lastPendingSignature;
-    if(!signature){state.lastError='send-now: missing reply signature';return;}
-    await requestContinueNow(conv,signature);
+    if(!signature){state.lastError='send-now: missing reply signature';return {ok:false,error:'missing-reply-signature'};}
+    // A keyboard shortcut stays bound to the reply it was pressed for, also
+    // after the composer wait refreshed the countdown.
+    if(expected?.signature&&(signature!==expected.signature||conv!==expected.conversation))return {ok:false,error:'not-accepted'};
+    const accepted=await requestContinueNow(conv,signature);
+    return accepted?{ok:true,kind:'continue-now'}:{ok:false,error:state.manualNowDiagnostic?.error||'not-accepted'};
    }finally{nowBlocked=false}
    }finally{countdownNowBusy=false}
-  });
+  };
   const ui=window.CS3_UNIFIED_NOTICE;
   const actionBar=ui.actions();
   countdownStopNode=ui.button('stop',eventSafely(async event=>{
@@ -273,6 +283,32 @@
   return {conversation:countdown.conversation,pendingSignature:signature,
    visibleRemainingMs:Math.max(0,Math.max(countdown.dueAt,countdown.visibleDueAt||0)-Date.now())};
  };
+ // Keyboard shortcut, relayed by the worker from chrome.commands (a page
+ // cannot send it): exactly a click on Continue now, and only while that
+ // button is shown and enabled. The worker still authorizes every Send.
+ async function shortcutContinueNow(expected={}){
+  // Shown as the user sees it: a ChatGPT menu can hide the notice by CSS.
+  // The button itself must be rendered, visible and clickable.
+  const rendered=el=>!!el?.isConnected&&el.getClientRects().length>0&&
+   (typeof el.checkVisibility!=='function'||el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+  const css=countdownNode?.isConnected?getComputedStyle(countdownNode):null;
+  const shown=document.visibilityState==='visible'&&!!css&&countdownNode.style.visibility==='visible'&&css.pointerEvents!=='none'&&
+   rendered(countdownNode)&&!!countdownNowNode&&rendered(countdownNowNode)&&
+   getComputedStyle(countdownNowNode).pointerEvents!=='none'&&!countdownNowNode.hidden&&!countdownNowNode.disabled;
+  // A countdown must be for exactly the conversation and reply the worker
+  // read. A notice with no countdown (waiting, Retry) belongs to the page's
+  // conversation, which the runtime checked, and to the reply the worker
+  // read, if any (the composer wait keeps it as lastPendingSignature).
+  const key=String(countdown.pendingKey||'').split('\u0000');
+  const same=countdown.visible&&countdown.pendingKey?
+   countdown.conversation===expected.conversation&&!!expected.signature&&key[1]===expected.signature:
+   !expected.signature||state.lastPendingSignature===expected.signature;
+  // Moving the countdown to a different reply needs a click; a key never does it.
+  const resync=state.sendStage==='pending-mismatch-unsafe'&&countdown.visible;
+  if(!shown||!same||resync||!continueNowAction||countdownNowBusy||countdownPauseInFlight||countdown.paused||nowBlocked)
+   return {ok:false,error:'continue-now-unavailable'};
+  return continueNowAction(expected);
+ }
  function syncCountdown(s,conv){
   const p=s?.pending;
   const optionalPause=s?.paused&&p?.conversation===conv&&!p.claimedAt?p:null;
@@ -492,6 +528,6 @@
  }
 
  return {countdown,countdownVisibleDeadline,syncCountdown,renderCountdown,showCountdownNode,
-  requestContinueNow,manualIntentFresh,getCountdownNode:()=>countdownNode};
+  requestContinueNow,manualIntentFresh,shortcutContinueNow,getCountdownNode:()=>countdownNode};
  };
 })();

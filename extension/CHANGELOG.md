@@ -1,5 +1,11 @@
 # Conversation Relay changelog
 
+## 0.3.0
+
+- Keyboard shortcuts. **Alt+Shift+S** turns Relay on or off in the current conversation, **Alt+Shift+H** pauses or resumes it (pausing cancels the countdown), **Alt+Shift+M** sends the pending continuation now, and **Alt+Shift+L** pauses every running conversation, every HANDOFF counting down and a started Resume at countdown; when nothing is running, it resumes the conversations it paused (a shortcut pauses a HANDOFF but never resumes one; use its Resume button in the popup). Each press is confirmed in one line on the page. Shortcuts follow the same rules as the buttons: turning Relay back on starts a fresh countdown instead of sending an earlier reply at once, Continue now works only while the page shows its Continue now button, and Resume all restarts each countdown from the full delay and leaves alone any conversation you have paused, resumed or stopped yourself since, or that has reached its maximum. Within 1.2 s of a press, the same shortcut can only stop or pause, so a held key never starts, resumes or continues twice; held past the repeat delay after a Start or Resume, it ends stopped or paused.
+- The popup footer has a Shortcuts view that lists the current keys and opens the browser's shortcut settings, where you can change them. The Pause, Resume, Start and Stop buttons name their keys in their tooltips.
+- Fixed: a HANDOFF waiting for its tab to come to the foreground could not be paused, resumed, continued or stopped from its own tab (the popup answered that another tab owned it).
+
 ## 0.2.1
 
 - Relay no longer shares page names with the store ChatSequel extension. Its chip, notices, page attributes and the records it keeps in the ChatGPT page's storage use Relay's own names. The two extensions can no longer read or change each other's elements or HANDOFF draft records.

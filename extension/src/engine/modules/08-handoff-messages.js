@@ -718,7 +718,12 @@ async function cs3HandleHandoffMessage(msg,sender,id){
  }
  if(['CS3_HANDOFF_PAUSE','CS3_HANDOFF_RESUME','CS3_HANDOFF_NOW','CS3_HANDOFF_STOP'].includes(msg.type)){
   const h=await lookupHandoff(id);if(!h)return {ok:false,error:'no-handoff'};
-  if(h.sourceTabId!==id||h.targetTabId!==undefined&&h.targetTabId!==id)return {ok:false,error:'handoff-owned-by-another-tab'};
+  // A target of null or undefined is not yet set (a deferred HANDOFF clears it).
+  if(h.sourceTabId!==id||h.targetTabId!=null&&h.targetTabId!==id)return {ok:false,error:'handoff-owned-by-another-tab'};
+  // A keyboard shortcut (13-shortcuts.js) names the transfer it looked up.
+  if(typeof relayInternalSender==='function'&&relayInternalSender(sender)&&Object.hasOwn(msg,'expectedConversation')&&
+     (h.conversation!==msg.expectedConversation||(msg.expectedTransfer!=null&&h.transferId!==msg.expectedTransfer)))
+   return {ok:false,error:'handoff-changed'};
   const action=msg.type.slice('CS3_HANDOFF_'.length);
   const changed=await controlHandoff(h.conversation,action);
   if(changed?.ok && action==='NOW')await advanceHandoff(h.conversation,{recheckOnInFlight:true});

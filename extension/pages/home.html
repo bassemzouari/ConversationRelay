@@ -338,11 +338,26 @@
     </div>
     <div class="sideViewBody changelogBody"><p id="changelogLanguageNotice" class="changelogLanguageNotice hidden"></p><div id="whatsNewBody"></div></div>
   </section>
+  <section id="shortcutsView" class="sideView viewSurface hidden" aria-labelledby="shortcutsViewTitle">
+    <div class="sideViewHeader">
+      <button id="shortcutsBack" class="sideViewBack" type="button" data-i18n-title="back" data-i18n-aria-label="back" aria-label="Back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+      </button>
+      <h2 id="shortcutsViewTitle">Keyboard shortcuts</h2>
+    </div>
+    <div class="sideViewBody relay-shortcuts">
+      <p class="relay-shortcuts-intro">Shortcuts act on the conversation in the active tab. Pause all reaches every ChatGPT tab.</p>
+      <dl class="relay-shortcut-list" id="relayShortcutList"></dl>
+      <p class="relay-shortcuts-note" id="relayShortcutsUnset" hidden>A shortcut shows “Not set” when the browser or another extension already uses its keys. Choose other keys in the browser’s shortcut settings.</p>
+      <button type="button" class="relay-btn" id="relayShortcutsChange">Change shortcuts</button>
+    </div>
+  </section>
   <footer class="praxFooter relay-footer" aria-label="Extension controls">
     <nav class="footerLinks" data-i18n-aria-label="footerLinksAria" aria-label="Footer links">
       <button type="button" id="footerDebug">Diagnostics</button>
       <button type="button" id="footerAbout" data-i18n="about">About</button>
       <button type="button" id="footerWhatsNew" data-i18n="whatsNew">What’s new</button>
+      <button type="button" id="footerShortcuts">Shortcuts</button>
     </nav>
     <select id="language" class="footerLanguage" data-i18n-aria-label="language" aria-label="Language"><option value="id">Bahasa Indonesia</option> <option value="de">Deutsch</option> <option value="en">English</option> <option value="es">Español</option> <option value="fr">Français</option> <option value="it">Italiano</option> <option value="pl">Polski</option> <option value="th">ไทย</option> <option value="pt_BR">Português (Brasil)</option> <option value="vi">Tiếng Việt</option> <option value="tr">Türkçe</option> <option value="ru">Русский</option> <option value="he">עברית</option> <option value="ar">العربية</option> <option value="fa">فارسی</option> <option value="ko">한국어</option> <option value="hi">हिन्दी</option> <option value="ja">日本語</option> <option value="zh_CN">简体中文</option> <option value="zh_TW">繁體中文（台灣）</option></select>
   </footer>
@@ -412,5 +427,6 @@
   <script src="../src/relay/status-model.js"></script>
   <script src="../src/relay/popup-view.js"></script>
   <script src="../src/relay/mode-control.js"></script>
+  <script src="../src/relay/shortcuts.js"></script>
 </body>
 </html>

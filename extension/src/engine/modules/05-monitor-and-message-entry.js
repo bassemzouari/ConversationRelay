@@ -11,6 +11,15 @@ async function ping(id){
   log('check failed',id,String(e));
  }
 }
+// Every Pause moves its tab's pause epoch. A Resume or Enable remembers the
+// epoch it arrived at, before any await: a Pause that arrives after it wins.
+// Such a Resume or Enable stands down inside its own transaction (06), and
+// never lifts that Pause's Send veto.
+const tabPauseEpoch=new Map(),controlArrivalEpoch=new WeakMap();
+function pausedSinceArrival(msg,id){
+ const e=controlArrivalEpoch.get(msg);
+ return e!==undefined&&(tabPauseEpoch.get(id)||0)!==e;
+}
 async function incoming(msg,sender){
  if(msg?.type==='CS3_I18N_LOAD_LANGUAGE'){
   const tab=sender?.tab;
@@ -36,6 +45,12 @@ async function incoming(msg,sender){
   return msg.type==='CS3_PRIVACY_STATUS'?{ok:true,...await privacyDataSummary()}:await deleteSavedPrivacyCopies();
  }
 const id=sender.tab?.id??msg.tabId;if(!Number.isInteger(id))return {ok:false,error:'tab-required'};
+ const pauseEpochAtArrival=tabPauseEpoch.get(id)||0;
+ if(msg.type==='CS3_RESUME'||msg.type==='CS3_ENABLE'){
+  // A keyboard shortcut (13-shortcuts.js) arrived when its key was pressed.
+  const shortcut=typeof relayInternalSender==='function'&&relayInternalSender(sender);
+  controlArrivalEpoch.set(msg,shortcut&&Number.isInteger(msg.pressEpoch)?msg.pressEpoch:pauseEpochAtArrival);
+ }
  // Independent, read-only queue diagnosis: never await a potentially hung
  // Chrome storage transaction, document probe, or conversation state here.
  // Limited to the extension's own popup; no user content is included.
@@ -63,6 +78,14 @@ const id=sender.tab?.id??msg.tabId;if(!Number.isInteger(id))return {ok:false,err
    const bound=await cs3VerifyDocument(id,msg.pageConversation,msg.popupDocumentId);
    if(!bound.ok)return {ok:false,error:'popup-source-document-or-conversation-changed'};
   }
+ }
+
+ // A keyboard shortcut's Start or Resume names the conversation the tab showed
+ // when the key was pressed; it is held to it like a popup command.
+ if(typeof relayInternalSender==='function'&&relayInternalSender(sender)&&Object.hasOwn(msg,'pageConversation')){
+  if(!(msg.pageConversation===null||cs3V2ValidConversation(msg.pageConversation)))return {ok:false,error:'shortcut-conversation-invalid'};
+  const bound=await cs3VerifyDocument(id,msg.pageConversation,null);
+  if(!bound.ok)return {ok:false,error:'shortcut-conversation-changed'};
  }
 
  // SmartContinue-owned popup commands (src/smartcontinue/engine/timing.js),
@@ -100,7 +123,7 @@ const id=sender.tab?.id??msg.tabId;if(!Number.isInteger(id))return {ok:false,err
  if(msg.type==='CS3_NIGHT_TRACE')return cs3NightContentTelemetry(msg,sender);
  // Pause must fence new Send authorizations immediately, not after an older
  // storage transaction. A timed-out Pause stays fail-closed until Resume.
- if(msg.type==='CS3_PAUSE')userPausePendingTabs.add(id);
+ if(msg.type==='CS3_PAUSE'){userPausePendingTabs.add(id);tabPauseEpoch.set(id,(tabPauseEpoch.get(id)||0)+1)}
  if(userPausePendingTabs.has(id)&&['CS3_SEND_NOW','CS3_CLAIM','CS3_CLAIM_EXACT_DRAFT_NOW','CS3_MARK_CLICKED','CS3_CLAIM_DELIVERY_RETRY','CS3_CLAIM_ERROR_CONTINUE','CS3_MARK_ERROR_CONTINUE_CLICKED'].includes(msg.type))
   return {ok:false,error:'user-pause-pending'};
  // Fail closed after a STOP that could not be written durably. Read-only
@@ -124,7 +147,8 @@ const id=sender.tab?.id??msg.tabId;if(!Number.isInteger(id))return {ok:false,err
  const controls=await cs3HandleControlMessage(msg,sender,id);
  if(controls!==undefined){
   if(controls?.ok&&controls.state?.enabled===true&&controls.state.paused===false&&
-     (msg.type==='CS3_RESUME'||(msg.type==='CS3_ENABLE'&&msg.enabled===true)))
+     (msg.type==='CS3_RESUME'||(msg.type==='CS3_ENABLE'&&msg.enabled===true))&&
+     (tabPauseEpoch.get(id)||0)===pauseEpochAtArrival)
    userPausePendingTabs.delete(id);
   return controls;
  }

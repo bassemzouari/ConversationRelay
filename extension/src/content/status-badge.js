@@ -580,12 +580,58 @@ resumeAtInfo=row?.conversation===currentConversationId()?row:null;
 paintResumeAtCountdown();
 sendResponse({ok:true});return false;
 }
+if(message?.type==='RELAY_SHORTCUT_FEEDBACK'){
+showShortcutFeedback(message.text);
+lastPoll=Date.now();void poll();
+sendResponse({ok:alive});return false;
+}
 if(message?.type!=='CS3_BADGE_PING')return;
 sendResponse({ok:alive,version:BADGE_VERSION,visible:!!node?.isConnected,
 noticeControlsReady:typeof window.CS3_UNIFIED_NOTICE?.actions==='function'&&typeof window.CS3_UNIFIED_NOTICE?.button==='function'});
 return false;
 };
 chrome.runtime.onMessage.addListener(onBadgePing);
+// Keyboard shortcut feedback (13-shortcuts.js): one short line above Relay's
+// controls for a moment. Display only: no focus, no pointer input, no control.
+// The live region exists before its text changes, so it is announced once.
+let shortcutFeedback=null,shortcutFeedbackTimer=null;
+function placeShortcutFeedback(){
+if(!shortcutFeedback)return;
+const rows=['relay-status-badge','relay-countdown','relay-pause-notice'].map(id=>document.getElementById(id))
+.filter(el=>el?.isConnected&&getComputedStyle(el).visibility==='visible').map(el=>el.getBoundingClientRect())
+.filter(r=>r.width&&r.height);
+const height=shortcutFeedback.offsetHeight||28;
+if(rows.length){
+const top=Math.min(...rows.map(r=>r.top)),left=Math.min(...rows.map(r=>r.left));
+shortcutFeedback.style.left=Math.max(8,Math.min(left,innerWidth-shortcutFeedback.offsetWidth-8))+'px';
+shortcutFeedback.style.top=Math.max(8,top-height-8)+'px';
+}else{
+shortcutFeedback.style.left=Math.max(8,(innerWidth-shortcutFeedback.offsetWidth)/2)+'px';
+shortcutFeedback.style.top=Math.max(8,innerHeight-height-120)+'px';
+}
+}
+function showShortcutFeedback(text){
+if(!alive||typeof text!=='string'||!text.trim())return;
+const fresh=!shortcutFeedback?.isConnected;
+if(fresh){
+shortcutFeedback=document.createElement('div');shortcutFeedback.id='relay-shortcut-feedback';
+shortcutFeedback.setAttribute('role','status');shortcutFeedback.setAttribute('aria-live','polite');
+shortcutFeedback.setAttribute('data-cs3-no-tooltip','');shortcutFeedback.dir='auto';
+document.body.appendChild(shortcutFeedback);
+}
+const label=window.CS3_I18N?.t?.(text.slice(0,160))||text.slice(0,160);
+const paint=()=>{
+if(!alive||!shortcutFeedback)return;
+shortcutFeedback.textContent=label;placeShortcutFeedback();shortcutFeedback.dataset.visible='true';
+clearTimeout(shortcutFeedbackTimer);
+shortcutFeedbackTimer=setTimeout(()=>{
+if(!shortcutFeedback)return;shortcutFeedback.dataset.visible='false';
+// Clear the faded text so a later read of the page does not find it.
+shortcutFeedbackTimer=setTimeout(()=>{if(shortcutFeedback)shortcutFeedback.textContent=''},300);
+},2600);
+};
+if(fresh)setTimeout(paint,60);else paint();
+}
 function reveal(show){
 if(!node)return;
 node.style.visibility=show?'visible':'hidden';
@@ -641,6 +687,7 @@ if(handoffPill?.isConnected)handoffPill.remove();
 if(pauseNotice?.isConnected)pauseNotice.remove();
 if(priorHandoffNotice?.isConnected)priorHandoffNotice.remove();
 if(resumeAtNotice?.isConnected)resumeAtNotice.remove();
+clearTimeout(shortcutFeedbackTimer);if(shortcutFeedback?.isConnected)shortcutFeedback.remove();shortcutFeedback=null;
 node=null;onLayer=null;offLayer=null;handoffPill=null;handoffInfo=null;priorHandoffNotice=null;priorHandoffBlocker=null;pauseNotice=null;pauseState=null;resumeAtNotice=null;resumeAtInfo=null;resumeAtStop=null;resumeAtPause=null;resumeAtNow=null;
 }
 window.__csStatusBadgeCleanup=cleanup;

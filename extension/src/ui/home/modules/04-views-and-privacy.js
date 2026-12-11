@@ -87,7 +87,9 @@ let viewTarget=null;
 let viewOpener=null;
 function showSideView(view){
  if(!view||view===viewTarget)return;
- if(view!==mainView&&mainView.contains(document.activeElement))viewOpener=document.activeElement;
+ // The opener is in the main view or in the footer, which sits outside it.
+ const opener=document.activeElement;
+ if(view!==mainView&&opener&&opener!==document.body&&!allViews.some(n=>n!==mainView&&n.contains(opener)))viewOpener=opener;
  viewTarget=view;
  if(switchViewTimer)clearTimeout(switchViewTimer);
  const current=allViews.find(n=>!n.classList.contains('hidden'));

@@ -39,6 +39,9 @@ importScripts(
   './modules/10a-update-popup.js',
   './modules/11-clipboard-broker.js',
   './modules/12-resume-at.js',
+  // Owned: the popup's status model, shared with keyboard shortcuts.
+  '../relay/status-model.js',
+  './modules/13-shortcuts.js',
   // SmartContinue-owned: Timing mode (choice storage, veto, popup commands).
   '../smartcontinue/engine/timing.js'
 );

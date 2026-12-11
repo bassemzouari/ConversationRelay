@@ -4,6 +4,11 @@
 async function lookupHandoff(id){
  const items=await read(HKEY,{}),tab=await chrome.tabs.get(id).catch(()=>null);
  if(!tab)return null;
+ return lookupHandoffInTab(id,tab,items);
+}
+// The selection for a tab already read. A caller that must tell an unreadable
+// tab from "no HANDOFF" (13-shortcuts.js) reads the tab itself.
+async function lookupHandoffInTab(id,tab,items){
  const conv=conversationFromUrl(tab.url);
  if(conv){
   const direct=items[conv];

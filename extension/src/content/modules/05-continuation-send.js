@@ -357,6 +357,8 @@
    timing.claimAckAt=Date.now();timing.phase=claim?.ok?'claimed':'claim-denied';
    if(!claim?.ok){state.lastError='send-now: '+(claim?.error||'claim-denied');return;}
    state.signature=key;syncCountdown(claim.state,conv);
+   // From here the worker has accepted this Send; the caller may say so.
+   const accepted=true;
    // Verify again after the asynchronous claim. Never overwrite a changed draft.
    if(editorValue(editor()).trim()===phrase.trim() && !activeGeneration() && await sendText(phrase,{reuseExactDraft:true,clickClaimToken:claim.state.pending.claimToken})){
     const result=await msg({type:'CS3_CONFIRM',signature:key,conversation:conv,claimToken:claim.state?.pending?.claimToken,evidence:state.sendStage});
@@ -367,18 +369,22 @@
       claimToken:claim.state.pending.claimToken,stage:editorValue(editor()).trim()?'composer-not-empty':state.sendStage});
     if(released?.state)syncCountdown(released.state,conv);
    }
+   return accepted;
  }
- async function sendExactDraftNow(){
-  if(state.busy||lifecycle.stopped)return;
+ async function sendExactDraftNow(expected){
+  // Returns true only when the worker accepted the Send claim.
+  if(state.busy||lifecycle.stopped)return false;
   state.busy=true;
   try{
    const conv=conversation(),input=editor();
-   if(!input||!conv||activeGeneration())return;
+   if(!input||!conv||activeGeneration())return false;
    const s=(await msg({type:'CS3_STATE'}))?.state;
    if(!s?.enabled||s.paused||s.handoff||!s.pending||s.pending.claimedAt ||
-      s.pending.conversation!==conv || (!s.settings.unlimited&&s.count>=s.settings.maxContinues))return;
-   await sendExactDraftCore(s,conv,{automatic:false});
-  }catch(e){state.lastError='send-now: '+String(e)}
+      s.pending.conversation!==conv || (!s.settings.unlimited&&s.count>=s.settings.maxContinues))return false;
+   // A keyboard shortcut stays bound to the reply it was pressed for.
+   if(expected&&(expected.conversation!==conv||!expected.signature||s.pending.signature!==expected.signature))return false;
+   return await sendExactDraftCore(s,conv,{automatic:false})===true;
+  }catch(e){state.lastError='send-now: '+String(e);return false}
   finally{state.busy=false;state.lastCheck=Date.now();if(!lifecycle.stopped)renderCountdown()}
  }
  // A scheduled single send uses the same composer detection, click safety,

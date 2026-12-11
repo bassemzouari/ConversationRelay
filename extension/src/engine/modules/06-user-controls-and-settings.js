@@ -375,6 +375,9 @@ async function cs3HandleControlMessage(msg,sender,id){
   return {ok:true,state:{...state,smartMode:scSmartSelected(state?.conversation)}};
  }
  if(msg.type==='CS3_ENABLE'){
+  if(msg.enabled&&typeof pausedSinceArrival==='function'&&pausedSinceArrival(msg,id))return supersededControl();
+  // A shortcut press that another control overtook (13-shortcuts.js).
+  if(msg.enabled&&typeof relayStalePress==='function'&&relayStalePress(msg,sender,id))return supersededControl();
   const intent=nextTabControlIntent(id);
   if(!msg.enabled){
    // Block any in-flight Send now, not after an older Enable finishes.
@@ -391,9 +394,22 @@ async function cs3HandleControlMessage(msg,sender,id){
   // Keep the old veto in place while preparing the badge or persisting ON.
   await ensureBadge(id);
   if(!isLatestTabControlIntent(id,intent))return supersededControl();
-  const s=await change(id,x=>({...x,enabled:true,paused:false,securityHold:false,
-   securityManualPause:false,securityHoldSince:0,
-   pending:x.pending?.claimedAt?x.pending:null}),'user-enabled',true);
+  // A Pause that arrived after this Enable wins (05-monitor-and-message-entry.js).
+  let pausedLater=false,movedAway=false;
+  // A shortcut's Start names the conversation of its keypress (null for a
+  // fresh chat); the tab must still show it when the change commits.
+  const boundElsewhere=x=>typeof relayInternalSender==='function'&&relayInternalSender(sender)&&
+   Object.hasOwn(msg,'pageConversation')&&(x.conversation??null)!==msg.pageConversation;
+  const s=await change(id,x=>{
+   if(typeof pausedSinceArrival==='function'&&pausedSinceArrival(msg,id)){pausedLater=true;return x}
+   if(boundElsewhere(x)){movedAway=true;return x}
+   return {...x,enabled:true,paused:false,securityHold:false,
+    securityManualPause:false,securityHoldSince:0,
+    pending:x.pending?.claimedAt?x.pending:null};
+  },()=>pausedLater||movedAway?null:'user-enabled',true);
+  if(movedAway)return {ok:false,error:'shortcut-conversation-changed',state:s};
+  if(pausedLater)return supersededControl();
+  if(s.enabled&&!s.paused&&!(typeof pausedSinceArrival==='function'&&pausedSinceArrival(msg,id)))userPausePendingTabs.delete(id);
   if(!isLatestTabControlIntent(id,intent))return supersededControl();
   try{if(await releaseEmergencyStop(id,intent)===false)return supersededControl()}catch(e){
    return {ok:false,error:'Enable saved but emergency stop hold remains: '+String(e),state:{...s,enabled:false}};
@@ -418,8 +434,23 @@ async function cs3HandleControlMessage(msg,sender,id){
     if(result?.ok&&result.snapshot)snapshot=result.snapshot;
    }catch(_e){}
   }
+  // Pause all (13-shortcuts.js) marks the tabs it paused, in this same
+  // transaction; any other Pause takes the pause over from it.
+  const byPauseAll=msg.fromPauseAll===true&&typeof relayInternalSender==='function'&&relayInternalSender(sender);
+  let pausedNow=false;
   const s=await change(id,x=>{
-  if(!x.enabled)return x;
+   const next=pauseTransition(x);
+   if(next===x)return x;
+   // A security check pauses a tab on its own; the user's pause is the one
+   // that survives it (securityManualPause).
+   const userPaused=t=>t.paused===true&&(!t.securityHold||!!t.securityManualPause);
+   pausedNow=!userPaused(x)&&userPaused(next);
+   if(byPauseAll&&pausedNow)next.pausedByAll=next.conversation;
+   else if(!byPauseAll)delete next.pausedByAll;
+   return next;
+  },null,true);
+  function pauseTransition(x){
+  if(!x.enabled)return x; // change() drops any Pause all mark on an Off tab.
   const p=x.pending;
   if(p && !p.claimedAt){
    // The foreground UI may intentionally show a later deadline than the
@@ -435,10 +466,10 @@ async function cs3HandleControlMessage(msg,sender,id){
     pending:{...p,pauseRemainingMs:remaining}};
   }
   return {...x,paused:true,securityManualPause:!!x.securityHold||!!x.securityManualPause};
- },null,true);
+  }
   const h=await lookupHandoff(id);
   if(h?.sourceTabId===id)await stopInactiveAutomaticHandoff(h);
-  return {ok:true,state:s}}
+  return {ok:true,state:s,pausedNow}}
  if(msg.type==='CS3_SECURITY_HOLD'){
   if(typeof msg.conversation!=='string'||!msg.conversation||await currentConversation(id)!==msg.conversation)
    return {ok:false,error:'invalid-security-conversation'};
@@ -532,6 +563,26 @@ async function cs3HandleControlMessage(msg,sender,id){
   },'security-retry-owner-claim');
  }
  if(msg.type==='CS3_RESUME'){
+  // Resume all (13-shortcuts.js) may lift only a pause that Pause all made and
+  // nobody touched since, never Smart, Timing, a security check, a claimed
+  // Send or Off. Checked before any side effect and again in the transaction.
+  const byResumeAll=msg.fromResumeAll===true&&typeof relayInternalSender==='function'&&relayInternalSender(sender);
+  // Nor a tab at its maximum or under a Stop's emergency hold.
+  const resumeAllEligible=async x=>x.enabled===true&&x.paused===true&&!!x.conversation&&x.pausedByAll===x.conversation&&
+   !x.securityHold&&!x.pending?.smartPause&&!x.pending?.timingPause&&!x.pending?.claimedAt&&!maximumReached(x)&&
+   !await emergencyStopped(id)&&!await relayHandoffBusy(id);
+  // Any Resume stands down when a Pause arrived after it
+  // (05-monitor-and-message-entry.js); checked last, after every await.
+  const pausedLater=()=>typeof pausedSinceArrival==='function'&&pausedSinceArrival(msg,id);
+  if(byResumeAll){
+   const before=await fastTabState(id).catch(()=>null);
+   if(!before||!await resumeAllEligible(before))return {ok:false,error:'not-paused-by-pause-all',state:before};
+  }
+  let declined=false,superseded=false,movedAway=false;
+  // A Resume that a Pause overtook never takes a control intent, so it cannot
+  // supersede a newer Resume that has already committed.
+  if(pausedLater())return supersededControl();
+  if(typeof relayStalePress==='function'&&relayStalePress(msg,sender,id))return supersededControl();
   const intent=nextTabControlIntent(id);
   await cancelScheduledResumeAt(id,'Auto Continue manually resumed');
   await awaitEarlierStop(id);
@@ -557,16 +608,25 @@ async function cs3HandleControlMessage(msg,sender,id){
    if(!safe)return {ok:false,error:'Resume blocked: '+(safetyProbe?.reason||'unsafe or unavailable editor'),state:previous,safetyProbe};
   }
   if(!isLatestTabControlIntent(id,intent))return supersededControl();
-  const s=await change(id,x=>{
+  const s=await change(id,async x=>{
+   if(byResumeAll&&!await resumeAllEligible(x)){declined=true;return x}
+   if(pausedLater()){superseded=true;return x}
+   if(typeof relayInternalSender==='function'&&relayInternalSender(sender)&&Object.hasOwn(msg,'pageConversation')&&
+      (x.conversation??null)!==msg.pageConversation){movedAway=true;return x}
    if(x.enabled&&!x.paused){
     if(safe&&x.pending?.claimedAt&&x.pending.phase==='pre-click')return {...x,pending:{...x.pending,claimedAt:null,dueAt:Date.now()+1000}};
     return x;
    }
    if(x.paused){
     let nextPending=x.pending;
-    if(nextPending && !nextPending.claimedAt && Number.isFinite(nextPending.pauseRemainingMs)){
-      const resumeAfter=Math.max(0,nextPending.pauseRemainingMs||0);
-      nextPending={...nextPending,dueAt:Date.now()+resumeAfter,resumedFromPause:true};
+    if(nextPending && !nextPending.claimedAt && (Number.isFinite(nextPending.pauseRemainingMs)||byResumeAll)){
+      // Resume all (13-shortcuts.js) restarts the countdown from the full
+      // delay, so a conversation resumed after a long hold never sends before a
+      // complete countdown, also when a cleared security check dropped the
+      // saved remainder. This can only move a Send later.
+      const fullDelay=byResumeAll?Math.max(1000,Math.min(3600000,Number(x.settings?.delayMs)||5000)):0;
+      const resumeAfter=Math.max(0,nextPending.pauseRemainingMs||0,fullDelay);
+      nextPending={...nextPending,dueAt:Math.max(Date.now()+resumeAfter,byResumeAll?Number(nextPending.dueAt)||0:0),resumedFromPause:true};
       delete nextPending.pauseRemainingMs;
     }
     // Explicit Resume acknowledges the optional policy's hold of this reply.
@@ -581,7 +641,13 @@ async function cs3HandleControlMessage(msg,sender,id){
    // The same durable fence is already used by ENABLE and STOP.
    return {...x,enabled:true,paused:false,securityHold:false,securityManualPause:false,
     securityHoldSince:0,pending:x.pending?.claimedAt?x.pending:null};
-  },'user-resumed',true);
+  },()=>declined||superseded||movedAway?null:'user-resumed',true);
+  if(declined)return {ok:false,error:'not-paused-by-pause-all',state:s};
+  if(movedAway)return {ok:false,error:'shortcut-conversation-changed',state:s};
+  if(superseded)return supersededControl();
+  // This Resume committed with no Pause after it: lift the Pause's Send veto
+  // now, even if a newer control supersedes the rest of this reply.
+  if(!pausedLater()&&s.enabled&&!s.paused)userPausePendingTabs.delete(id);
   if(!isLatestTabControlIntent(id,intent))return supersededControl();
   try{if(await releaseEmergencyStop(id,intent)===false)return supersededControl()}catch(e){
    return {ok:false,error:'Resume saved but emergency stop hold remains: '+String(e),state:{...s,enabled:false}};
@@ -590,7 +656,9 @@ async function cs3HandleControlMessage(msg,sender,id){
   // the user separately paused using its own controls. No new transfer or
   // duplicate Send is created: RESUME only restores the saved waiting timer.
   const transfer=await lookupHandoff(id);
-  if(transfer?.sourceTabId===id&&transfer.phase==='paused'&&
+  // A keyboard shortcut (13-shortcuts.js) leaves every HANDOFF to its own
+  // Resume in the popup.
+  if(!byResumeAll&&!(typeof relayInternalSender==='function'&&relayInternalSender(sender))&&transfer?.sourceTabId===id&&transfer.phase==='paused'&&
      transfer.pauseReason==='auto-continue-paused'&&s.enabled&&!s.paused){
    await controlHandoff(transfer.conversation,'RESUME');
   }

@@ -25,6 +25,8 @@ Relay keeps its data in the browser's local extension storage (`chrome.storage.l
 - DEBUG snapshots and pinned reports that you collect;
 - labels you teach Relay to recognize.
 
+The keyboard shortcuts need no extra permission and store no text. **Pause all** (Alt+Shift+L) marks each conversation it pauses in the tab records above. A later press resumes only marked conversations, and only when nothing is running; while something runs, the press pauses it.
+
 Some of these records include conversation text. Local extension storage is not guaranteed to be encrypted. **Clear saved excerpts** removes the saved text of the current conversation. Under About, **Delete saved copies** removes saved HANDOFF copies, DEBUG snapshots and reports, archives, the saved text of every conversation, and the prompts, quoted excerpts and attachments of completed transfers. Their status records, including chat titles, stay so that Relay never sends them twice. Unfinished, failed, stopped and uncertain transfers keep their prompts and attachments so that Relay can recover safely without sending twice. While Relay stays on in a conversation, it saves that conversation's text again. Uninstalling the extension removes all of its storage. Nothing Relay deletes can retract a message that was already sent to ChatGPT or a file you downloaded.
 
 ## Clipboard and downloads

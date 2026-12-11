@@ -484,9 +484,17 @@ async function change(id,fn,activationAction=null,priority=false,queueLabel='sta
   const draft=await read(phraseDraftKey(id),null);
   const previous=applyPhraseDraft(mergedTab(stored,conv?ledgers[conv]:null,conv),draft);
   const next=await fn({...previous},{ledger:conv?ledgers[conv]:null,all,conversation:conv});
-  if(await emergencyStopped(id)&&!['user-enabled','user-resumed'].includes(activationAction))next.enabled=false;
-  if(activationAction){
-   next.activationReason=activationAction;
+  // A caller may decide the activation reason from the outcome (null: none),
+  // so a declined control leaves the earlier reason in place.
+  const activation=typeof activationAction==='function'?activationAction(next):activationAction;
+  if(await emergencyStopped(id)&&!['user-enabled','user-resumed'].includes(activation))next.enabled=false;
+  // Pause all's mark (13-shortcuts.js) means "paused by Pause all and not
+  // touched since". Any transaction that leaves the tab unpaused, off or in
+  // another conversation ends it, so Resume all can never lift another pause.
+  if(next.pausedByAll!==undefined&&(next.paused!==true||next.enabled!==true||!conv||next.pausedByAll!==conv))
+   delete next.pausedByAll;
+  if(activation){
+   next.activationReason=activation;
    next.activationAt=Date.now();
   }
   const {count,segmentCount:nextSegmentCount,lastDone,deliveryRetry,errorContinue,securityRetry,handoff,ownerTabId,sendSafetyBlock,conversation,recoveryAppliedAt,migratedLegacyCount,...local}=next;
@@ -511,9 +519,9 @@ async function change(id,fn,activationAction=null,priority=false,queueLabel='sta
    ledger.deliveryRetry=deliveryRetry??null;
    ledger.errorContinue=errorContinue??null;
    ledger.securityRetry=securityRetry??null;
-   if(activationAction){
+   if(activation){
     ledger.desiredEnabled=!!next.enabled;
-    ledger.desiredReason=activationAction;
+    ledger.desiredReason=activation;
     ledger.desiredChangedAt=Date.now();
    }
   }

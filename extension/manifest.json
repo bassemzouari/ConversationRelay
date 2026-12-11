@@ -11,6 +11,32 @@
   "background": {
     "service_worker": "src/engine/index.js"
   },
+  "commands": {
+    "toggle-conversation": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "Turn Relay on or off in this conversation"
+    },
+    "pause-resume": {
+      "suggested_key": {
+        "default": "Alt+Shift+H"
+      },
+      "description": "Pause or resume this conversation; pausing cancels the countdown"
+    },
+    "continue-now": {
+      "suggested_key": {
+        "default": "Alt+Shift+M"
+      },
+      "description": "Continue now: send the pending continuation"
+    },
+    "pause-resume-all": {
+      "suggested_key": {
+        "default": "Alt+Shift+L"
+      },
+      "description": "Pause or resume Relay in all conversations"
+    }
+  },
   "content_scripts": [
     {
       "css": [
